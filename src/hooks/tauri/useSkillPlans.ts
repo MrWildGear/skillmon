@@ -11,6 +11,7 @@ import type {
   PreviewPlanFromCharacterResponse,
   ReplacePlanEntryInput,
   SkillmonPlan,
+  SkillPlanEntryResponse,
   SkillPlanResponse,
   SkillPlanWithEntriesResponse,
   ValidationResponse,
@@ -51,6 +52,12 @@ interface UpdateSkillPlanParams {
   name: string;
   description?: string;
   autoPrerequisites: boolean;
+}
+
+interface SetSkillPlanParentParams {
+  [key: string]: unknown;
+  planId: number;
+  parentPlanId: number | null;
 }
 
 interface DeleteSkillPlanParams {
@@ -140,6 +147,16 @@ function invalidatePlanDerivedCaches(queryClient: QueryClient, planId: number) {
   for (const queryKey of keys) {
     queryClient.invalidateQueries({ queryKey });
   }
+  // A parent plan's combined entries include this plan's entries.
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.effectivePlanEntriesAll(),
+  });
+  const parentPlanId = queryClient
+    .getQueryData<SkillPlanResponse[]>(queryKeys.skillPlans())
+    ?.find((plan) => plan.plan_id === planId)?.parent_plan_id;
+  if (parentPlanId != null) {
+    invalidatePlanDerivedCaches(queryClient, parentPlanId);
+  }
   // Any character may use this plan as its Master or Extraction Plan, and every
   // extraction comparison depends on the characters' Master Plans.
   queryClient.invalidateQueries({
@@ -185,6 +202,52 @@ export function useSkillPlanWithEntries(planId: number | null) {
       );
     },
     enabled: planId !== null,
+  });
+}
+
+/**
+ * The plan's own entries followed by its child plans' entries, deduplicated.
+ * Each entry's `plan_id` is the plan it came from.
+ */
+export function useEffectivePlanEntries(planId: number | null) {
+  return useQuery<SkillPlanEntryResponse[]>({
+    queryKey: queryKeys.effectivePlanEntries(planId),
+    queryFn: async () => {
+      return await invoke<SkillPlanEntryResponse[]>(
+        'get_effective_plan_entries',
+        { planId }
+      );
+    },
+    enabled: planId !== null,
+    // Child plans are edited elsewhere, so always refetch on mount.
+    staleTime: 0,
+  });
+}
+
+export function useSetSkillPlanParent() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (params: SetSkillPlanParentParams) => {
+      return await invoke('set_skill_plan_parent', params);
+    },
+    onSuccess: (_, params) => {
+      const previousParentId = queryClient
+        .getQueryData<SkillPlanResponse[]>(queryKeys.skillPlans())
+        ?.find((plan) => plan.plan_id === params.planId)?.parent_plan_id;
+      for (const parentId of [previousParentId, params.parentPlanId]) {
+        if (parentId != null) {
+          invalidatePlanDerivedCaches(queryClient, parentId);
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: queryKeys.skillPlans() });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.skillPlan(params.planId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.skillPlanWithEntriesAll(),
+      });
+    },
   });
 }
 

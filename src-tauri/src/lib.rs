@@ -373,6 +373,8 @@ pub fn run() {
             commands::skill_plans::get_all_skill_plans,
             commands::skill_plans::get_skill_plan,
             commands::skill_plans::get_skill_plan_with_entries,
+            commands::skill_plans::get_effective_plan_entries,
+            commands::skill_plans::set_skill_plan_parent,
             commands::skill_plans::update_skill_plan,
             commands::skill_plans::delete_skill_plan,
             commands::skill_plans::add_plan_entry,

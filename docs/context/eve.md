@@ -43,7 +43,9 @@ Game concepts used across the skillmon codebase. Load this before any frontend o
 - It takes SP only from trained skills. **Unallocated SP cannot be extracted directly**; it must first be allocated to a skill.
 - A skill can't be reduced below a level that another trained skill needs as a prerequisite, so dependents must be extracted first. This affects extraction order, not the total available.
 
-**Master Skill Plan** — a skill plan assigned to a character as the set of skills and levels to keep. Every planned level and its full prerequisite closure is **protected**, even when those prerequisites aren't listed in the plan. Plans stay global; the assignment is per character.
+**Master Skill Plan** — a skill plan assigned to a character as the set of skills and levels to keep. Every planned level and its full prerequisite closure is **protected**, even when those prerequisites aren't listed in the plan. Plans stay global; the assignment is per character. When the plan has child plans, their skills are protected too (see **Parent plan**).
+
+**Parent plan / child plan** — a skill plan can be assigned to one parent plan. The parent's **effective plan** is its own entries followed by each child's entries, with duplicate levels removed, and it updates live as children change. Used to build a Master Skill Plan from several smaller plans.
 
 **Extraction Plan** — a skill plan assigned to a character listing skills trained specifically for extraction. skillmon tracks its progress and notifies when its eligible SP allows at least one Skill Extractor.
 

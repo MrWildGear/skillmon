@@ -8,6 +8,8 @@ use tauri::State;
 use typeshare::typeshare;
 
 use crate::db;
+use crate::esi;
+use crate::notifications::{self, checkers::ExtractionReadyChecker, NotificationChecker};
 use crate::skill_plans::graph::{PlanDag, PlanNode};
 use crate::skill_plans::optimization::{self, OptimizationResult, ReorderOptimizationResult};
 use crate::skill_plans::plan_from_character::{self, PreviewPlanFromCharacterGroup};
@@ -244,6 +246,7 @@ pub struct SkillPlanResponse {
     pub updated_at: i64_ts,
     pub group_id: Option<i64_ts>,
     pub sort_order: i64_ts,
+    pub parent_plan_id: Option<i64_ts>,
 }
 
 impl From<db::skill_plans::SkillPlan> for SkillPlanResponse {
@@ -257,6 +260,7 @@ impl From<db::skill_plans::SkillPlan> for SkillPlanResponse {
             updated_at: p.updated_at,
             group_id: p.group_id,
             sort_order: p.sort_order,
+            parent_plan_id: p.parent_plan_id,
         }
     }
 }
@@ -747,30 +751,16 @@ pub async fn get_skill_plan(
     Ok(plan.map(SkillPlanResponse::from))
 }
 
-#[tauri::command]
-pub async fn get_skill_plan_with_entries(
-    pool: State<'_, db::Pool>,
-    plan_id: i64,
-) -> Result<Option<SkillPlanWithEntriesResponse>, String> {
-    let plan = db::skill_plans::get_skill_plan(&*pool, plan_id)
-        .await
-        .map_err(|e| format!("Failed to get skill plan: {}", e))?;
-
-    let plan = match plan {
-        Some(p) => p,
-        None => return Ok(None),
-    };
-
-    let entries = db::skill_plans::get_plan_entries(&*pool, plan_id)
-        .await
-        .map_err(|e| format!("Failed to get plan entries: {}", e))?;
-
+async fn to_entry_responses(
+    pool: &db::Pool,
+    entries: Vec<db::skill_plans::SkillPlanEntry>,
+) -> Result<Vec<SkillPlanEntryResponse>, String> {
     let skill_type_ids: Vec<i64> = entries.iter().map(|e| e.skill_type_id).collect();
-    let skill_attributes = utils::get_skill_attributes(&pool, &skill_type_ids)
+    let skill_attributes = utils::get_skill_attributes(pool, &skill_type_ids)
         .await
         .map_err(|e| format!("Failed to get skill attributes: {}", e))?;
 
-    let skill_names = utils::get_type_names(&pool, &skill_type_ids)
+    let skill_names = utils::get_type_names(pool, &skill_type_ids)
         .await
         .map_err(|e| format!("Failed to get skill names: {}", e))?;
 
@@ -802,6 +792,78 @@ pub async fn get_skill_plan_with_entries(
             skillpoints_for_level,
         });
     }
+
+    Ok(entry_responses)
+}
+
+/// A plan's own entries followed by its child plans' entries, deduplicated.
+/// Each entry's `plan_id` is the plan it came from.
+#[tauri::command]
+pub async fn get_effective_plan_entries(
+    pool: State<'_, db::Pool>,
+    plan_id: i64,
+) -> Result<Vec<SkillPlanEntryResponse>, String> {
+    let entries = db::skill_plans::get_effective_plan_entries(&pool, plan_id)
+        .await
+        .map_err(|e| format!("Failed to get effective plan entries: {}", e))?;
+    to_entry_responses(&pool, entries).await
+}
+
+#[tauri::command]
+pub async fn set_skill_plan_parent(
+    app: tauri::AppHandle,
+    pool: State<'_, db::Pool>,
+    rate_limits: State<'_, esi::RateLimitStore>,
+    plan_id: i64,
+    parent_plan_id: Option<i64>,
+) -> Result<(), String> {
+    db::skill_plans::set_plan_parent(&pool, plan_id, parent_plan_id)
+        .await
+        .map_err(|e| format!("Failed to set parent plan: {}", e))?;
+
+    // A parent used as a Master or Extraction Plan just changed content, so
+    // re-check extraction notifications without waiting for the next refresh.
+    let characters = db::get_all_characters(&pool)
+        .await
+        .map_err(|e| format!("Failed to get characters: {}", e))?;
+    let ctx = notifications::NotificationContext {
+        app: &app,
+        pool: &pool,
+        rate_limits: &rate_limits,
+    };
+    for character in characters {
+        if let Err(e) = ExtractionReadyChecker
+            .check(&ctx, character.character_id)
+            .await
+        {
+            eprintln!(
+                "Extraction notification check failed for character {}: {}",
+                character.character_id, e
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_skill_plan_with_entries(
+    pool: State<'_, db::Pool>,
+    plan_id: i64,
+) -> Result<Option<SkillPlanWithEntriesResponse>, String> {
+    let plan = db::skill_plans::get_skill_plan(&*pool, plan_id)
+        .await
+        .map_err(|e| format!("Failed to get skill plan: {}", e))?;
+
+    let plan = match plan {
+        Some(p) => p,
+        None => return Ok(None),
+    };
+
+    let entries = db::skill_plans::get_plan_entries(&*pool, plan_id)
+        .await
+        .map_err(|e| format!("Failed to get plan entries: {}", e))?;
+    let entry_responses = to_entry_responses(&pool, entries).await?;
 
     Ok(Some(SkillPlanWithEntriesResponse {
         plan: SkillPlanResponse::from(plan),
@@ -1857,7 +1919,7 @@ pub async fn simulate_skill_plan(
     profile: SimulationProfile,
     character_id: Option<i64>,
 ) -> Result<SimulationResult, String> {
-    let entries = db::skill_plans::get_plan_entries(&*pool, plan_id)
+    let entries = db::skill_plans::get_effective_plan_entries(&pool, plan_id)
         .await
         .map_err(|e| format!("Failed to get plan entries: {}", e))?;
 
@@ -2089,7 +2151,7 @@ pub async fn compare_skill_plan_with_character(
         .map_err(|e| format!("Failed to get skill plan: {}", e))?
         .ok_or_else(|| "Plan not found".to_string())?;
 
-    let entries = db::skill_plans::get_plan_entries(&*pool, plan_id)
+    let entries = db::skill_plans::get_effective_plan_entries(&pool, plan_id)
         .await
         .map_err(|e| format!("Failed to get plan entries: {}", e))?;
 
@@ -2188,7 +2250,7 @@ pub async fn compare_skill_plan_with_all_characters(
         .map_err(|e| format!("Failed to get skill plan: {}", e))?
         .ok_or_else(|| "Plan not found".to_string())?;
 
-    let entries = db::skill_plans::get_plan_entries(&*pool, plan_id)
+    let entries = db::skill_plans::get_effective_plan_entries(&pool, plan_id)
         .await
         .map_err(|e| format!("Failed to get plan entries: {}", e))?;
 

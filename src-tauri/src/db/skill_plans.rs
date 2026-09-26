@@ -1,4 +1,6 @@
-use anyhow::Result;
+use std::collections::HashSet;
+
+use anyhow::{bail, Result};
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -17,6 +19,8 @@ pub struct SkillPlan {
     pub updated_at: i64,
     pub group_id: Option<i64>,
     pub sort_order: i64,
+    pub parent_plan_id: Option<i64>,
+    pub parent_sort_order: i64,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -89,7 +93,7 @@ pub async fn create_skill_plan(
 
 pub async fn get_all_skill_plans(pool: &Pool) -> Result<Vec<SkillPlan>> {
     let plans = sqlx::query_as::<_, SkillPlan>(
-        "SELECT plan_id, name, description, auto_prerequisites, created_at, updated_at, group_id, sort_order
+        "SELECT plan_id, name, description, auto_prerequisites, created_at, updated_at, group_id, sort_order, parent_plan_id, parent_sort_order
          FROM skill_plans
          ORDER BY COALESCE(group_id, -1), sort_order, plan_id",
     )
@@ -104,7 +108,7 @@ where
     E: sqlx::Executor<'a, Database = sqlx::Sqlite>,
 {
     let plan = sqlx::query_as::<_, SkillPlan>(
-        "SELECT plan_id, name, description, auto_prerequisites, created_at, updated_at, group_id, sort_order
+        "SELECT plan_id, name, description, auto_prerequisites, created_at, updated_at, group_id, sort_order, parent_plan_id, parent_sort_order
          FROM skill_plans WHERE plan_id = ?",
     )
     .bind(plan_id)
@@ -227,6 +231,109 @@ pub async fn get_plan_nodes_in_order(pool: &Pool, plan_id: i64) -> Result<Vec<(i
     .await?;
 
     Ok(nodes)
+}
+
+/// Assign `plan_id` to `parent_plan_id` (or detach it with `None`). Nesting is
+/// one level deep: a parent cannot itself have a parent, and a plan that already
+/// has children cannot become a child.
+pub async fn set_plan_parent(pool: &Pool, plan_id: i64, parent_plan_id: Option<i64>) -> Result<()> {
+    let mut tx = pool.begin().await?;
+
+    if get_skill_plan(&mut *tx, plan_id).await?.is_none() {
+        bail!("Plan {} not found", plan_id);
+    }
+
+    let parent_sort_order = match parent_plan_id {
+        None => 0,
+        Some(parent_id) => {
+            if parent_id == plan_id {
+                bail!("A plan cannot be its own parent");
+            }
+            let parent = get_skill_plan(&mut *tx, parent_id)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("Parent plan {} not found", parent_id))?;
+            if parent.parent_plan_id.is_some() {
+                bail!(
+                    "\"{}\" is already a child plan and cannot have children",
+                    parent.name
+                );
+            }
+            let child_count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM skill_plans WHERE parent_plan_id = ?")
+                    .bind(plan_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if child_count > 0 {
+                bail!("A plan with child plans cannot be assigned to a parent");
+            }
+            sqlx::query_scalar(
+                "SELECT COALESCE(MAX(parent_sort_order), -1) + 1 FROM skill_plans
+                 WHERE parent_plan_id = ? AND plan_id != ?",
+            )
+            .bind(parent_id)
+            .bind(plan_id)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+
+    sqlx::query(
+        "UPDATE skill_plans SET parent_plan_id = ?, parent_sort_order = ? WHERE plan_id = ?",
+    )
+    .bind(parent_plan_id)
+    .bind(parent_sort_order)
+    .bind(plan_id)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(())
+}
+
+pub async fn get_child_plan_ids(pool: &Pool, parent_plan_id: i64) -> Result<Vec<i64>> {
+    let ids = sqlx::query_scalar::<_, i64>(
+        "SELECT plan_id FROM skill_plans
+         WHERE parent_plan_id = ?
+         ORDER BY parent_sort_order, plan_id",
+    )
+    .bind(parent_plan_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(ids)
+}
+
+/// The plan's own entries followed by each child plan's entries, keeping only
+/// the first occurrence of each `(skill, level)`. Same first-wins semantics as
+/// `skill_plans::merge::merge_plan_entries`, so prerequisite order stays valid.
+/// Each entry keeps the `plan_id` of the plan it came from.
+pub async fn get_effective_plan_entries(pool: &Pool, plan_id: i64) -> Result<Vec<SkillPlanEntry>> {
+    let mut source_ids = vec![plan_id];
+    source_ids.extend(get_child_plan_ids(pool, plan_id).await?);
+
+    let mut seen = HashSet::new();
+    let mut effective = Vec::new();
+    for source_id in source_ids {
+        for entry in get_plan_entries(pool, source_id).await? {
+            if seen.insert((entry.skill_type_id, entry.planned_level)) {
+                effective.push(entry);
+            }
+        }
+    }
+
+    Ok(effective)
+}
+
+pub async fn get_effective_plan_nodes_in_order(
+    pool: &Pool,
+    plan_id: i64,
+) -> Result<Vec<(i64, i64)>> {
+    Ok(get_effective_plan_entries(pool, plan_id)
+        .await?
+        .into_iter()
+        .map(|e| (e.skill_type_id, e.planned_level))
+        .collect())
 }
 
 pub async fn update_plan_entry(
@@ -390,4 +497,95 @@ pub async fn get_entry_details_by_id(
     .await?;
 
     Ok(details)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdata::{fixtures, TestDb};
+
+    const SPACESHIP_COMMAND: i64 = 3327;
+    const CALDARI_FRIGATE: i64 = 3330;
+    const GUNNERY: i64 = 3300;
+
+    #[tokio::test]
+    async fn set_plan_parent_enforces_single_level() {
+        let db = TestDb::new().await.unwrap();
+        let pool = &db.pool;
+        let parent = fixtures::create_skill_plan(pool, "Parent").await;
+        let child = fixtures::create_skill_plan(pool, "Child").await;
+        let other = fixtures::create_skill_plan(pool, "Other").await;
+
+        assert!(set_plan_parent(pool, parent, Some(parent)).await.is_err());
+
+        set_plan_parent(pool, child, Some(parent)).await.unwrap();
+        // A child cannot become a parent...
+        assert!(set_plan_parent(pool, other, Some(child)).await.is_err());
+        // ...and a parent cannot become a child.
+        assert!(set_plan_parent(pool, parent, Some(other)).await.is_err());
+
+        set_plan_parent(pool, other, Some(parent)).await.unwrap();
+        assert_eq!(
+            get_child_plan_ids(pool, parent).await.unwrap(),
+            vec![child, other]
+        );
+
+        set_plan_parent(pool, child, None).await.unwrap();
+        assert_eq!(get_child_plan_ids(pool, parent).await.unwrap(), vec![other]);
+    }
+
+    #[tokio::test]
+    async fn deleting_parent_detaches_children() {
+        let db = TestDb::new().await.unwrap();
+        let pool = &db.pool;
+        let parent = fixtures::create_skill_plan(pool, "Parent").await;
+        let child = fixtures::create_skill_plan(pool, "Child").await;
+        set_plan_parent(pool, child, Some(parent)).await.unwrap();
+
+        delete_skill_plan(pool, parent).await.unwrap();
+
+        let child_plan = get_skill_plan(pool, child).await.unwrap().unwrap();
+        assert_eq!(child_plan.parent_plan_id, None);
+    }
+
+    #[tokio::test]
+    async fn effective_entries_are_own_then_children_deduplicated() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+        let parent = fixtures::create_skill_plan(pool, "Parent").await;
+        let first = fixtures::create_skill_plan(pool, "First").await;
+        let second = fixtures::create_skill_plan(pool, "Second").await;
+
+        fixtures::add_plan_entry(pool, parent, GUNNERY, 1, "Planned").await;
+        fixtures::add_plan_entry(pool, first, SPACESHIP_COMMAND, 1, "Planned").await;
+        fixtures::add_plan_entry(pool, first, CALDARI_FRIGATE, 1, "Planned").await;
+        fixtures::add_plan_entry(pool, second, GUNNERY, 1, "Planned").await;
+        fixtures::add_plan_entry(pool, second, GUNNERY, 2, "Planned").await;
+
+        set_plan_parent(pool, first, Some(parent)).await.unwrap();
+        set_plan_parent(pool, second, Some(parent)).await.unwrap();
+
+        let entries = get_effective_plan_entries(pool, parent).await.unwrap();
+        let nodes: Vec<(i64, i64, i64)> = entries
+            .iter()
+            .map(|e| (e.plan_id, e.skill_type_id, e.planned_level))
+            .collect();
+        assert_eq!(
+            nodes,
+            vec![
+                (parent, GUNNERY, 1),
+                (first, SPACESHIP_COMMAND, 1),
+                (first, CALDARI_FRIGATE, 1),
+                (second, GUNNERY, 2),
+            ]
+        );
+
+        // A child's own effective plan is just itself.
+        assert_eq!(
+            get_effective_plan_nodes_in_order(pool, second)
+                .await
+                .unwrap(),
+            vec![(GUNNERY, 1), (GUNNERY, 2)]
+        );
+    }
 }

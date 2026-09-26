@@ -46,20 +46,24 @@ import {
   useAddPlanEntry,
   useExportSkillPlanJson,
   useReorderPlanEntries,
+  useSkillPlans,
   useSkillPlanWithEntries,
   useUpdateSkillPlan,
   useValidateReorder,
 } from '@/hooks/tauri/useSkillPlans';
 import { useSortableList } from '@/hooks/useSortableList';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
+import { childPlansOf } from '@/lib/planParents';
 import { formatNumber } from '@/lib/utils';
 
 import { MergeIntoPlanDialog } from '../PlanTree/MergeIntoPlanDialog';
 import { RemapRow } from '../Remaps/RemapRow';
+import { CombinedPlanEntries } from './CombinedPlanEntries';
 import { ImportPlanDialog } from './ImportPlanDialog';
 import { PlanComparisonTab } from './PlanComparisonTab';
 import { PlanEntryRow } from './PlanEntryRow';
 import { PlanExtractionTab } from './PlanExtractionTab';
+import { PlanParentPicker } from './PlanParentPicker';
 import { PlanRemapsTab } from './PlanRemapsTab';
 import { SimulationTab } from './SimulationTab';
 import { SkillPlanValidationDisplay } from './SkillPlanValidationDisplay';
@@ -81,6 +85,8 @@ export function PlanEditor({ planId }: PlanEditorProps) {
     });
   };
   const { data, isLoading, error } = useSkillPlanWithEntries(planId);
+  const { data: allPlans = [] } = useSkillPlans();
+  const childPlans = childPlansOf(allPlans, planId);
   const { data: planRemaps } = usePlanRemaps(planId);
   const reorderMutation = useReorderPlanEntries();
   const validateReorderMutation = useValidateReorder();
@@ -556,6 +562,12 @@ export function PlanEditor({ planId }: PlanEditorProps) {
             </div>
           </div>
         </div>
+        <PlanParentPicker
+          planId={planId}
+          parentPlanId={data.plan.parent_plan_id ?? null}
+          plans={allPlans}
+          childPlans={childPlans}
+        />
         {sortedEntries.length > 0 && (
           <div className="text-sm text-foreground">
             <span className="font-medium">Total Skillpoints: </span>
@@ -666,7 +678,13 @@ export function PlanEditor({ planId }: PlanEditorProps) {
               <div className="flex-1 flex flex-col h-full min-h-0">
                 <div className="flex-1 overflow-y-auto min-h-0">
                   {localItems.length === 0 ? (
-                    <div className="flex items-center justify-center h-full p-8">
+                    <div
+                      className={
+                        childPlans.length > 0
+                          ? 'p-8 text-center'
+                          : 'flex items-center justify-center h-full p-8'
+                      }
+                    >
                       <p className="text-muted-foreground">
                         No entries yet. Add skills to get started.
                       </p>
@@ -725,6 +743,12 @@ export function PlanEditor({ planId }: PlanEditorProps) {
                         })()}
                       </SortableContext>
                     </DndContext>
+                  )}
+                  {childPlans.length > 0 && (
+                    <CombinedPlanEntries
+                      planId={planId}
+                      childPlans={childPlans}
+                    />
                   )}
                 </div>
                 <div className="shrink-0 bg-background border-t border-border shadow-[0_-4px_12px_-2px_rgba(0,0,0,0.05)]">
