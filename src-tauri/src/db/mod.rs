@@ -14,6 +14,7 @@ pub mod character_skills;
 pub mod characters;
 pub mod clones;
 pub mod enabled_features;
+pub mod extraction;
 pub mod locations;
 pub mod notifications;
 pub mod plan_groups;
@@ -29,8 +30,10 @@ pub use accounts::{
     update_account_name,
 };
 pub use app_settings::{
-    get_boolean_app_setting, get_excluded_comparison_characters, get_expanded_plan_groups,
-    set_boolean_app_setting, set_excluded_comparison_characters, set_expanded_plan_groups,
+    get_boolean_app_setting, get_excluded_comparison_characters,
+    get_excluded_extraction_characters, get_expanded_plan_groups, set_boolean_app_setting,
+    set_excluded_comparison_characters, set_excluded_extraction_characters,
+    set_expanded_plan_groups,
 };
 pub use character_attributes::{
     get_character_attributes, set_character_attributes, CharacterAttributes,

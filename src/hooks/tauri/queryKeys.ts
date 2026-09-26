@@ -62,6 +62,10 @@ export const queryKeys = {
   notificationSettings: (characterId: number | null) =>
     ['notificationSettings', characterId] as const,
 
+  extractionAnalysis: (characterId: number | null) =>
+    ['extractionAnalysis', characterId] as const,
+  extractionAnalysisRoot: () => ['extractionAnalysis'] as const,
+
   skillDetails: (skillId: number | null, characterId: number | null) =>
     ['skillDetails', skillId, characterId] as const,
 
@@ -79,6 +83,11 @@ export const queryKeys = {
   expandedPlanGroups: () => ['expanded-plan-groups'] as const,
   excludedComparisonCharacters: () =>
     ['excluded-comparison-characters'] as const,
+  excludedExtractionCharacters: () =>
+    ['excluded-extraction-characters'] as const,
+  extractionComparisonAll: (planId: number | null) =>
+    ['extractionComparisonAll', planId] as const,
+  extractionComparisonAllRoot: () => ['extractionComparisonAll'] as const,
   baseScopeStrings: () => ['base-scope-strings'] as const,
   enabledFeatures: () => ['enabled-features'] as const,
   optionalFeatures: () => ['optional-features'] as const,

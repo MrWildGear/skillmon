@@ -3,9 +3,16 @@ import { createFileRoute } from '@tanstack/react-router';
 import { PlanTree } from '@/components/PlanTree';
 import { PlanEditor } from '@/components/SkillPlans/PlanEditor';
 
-export type PlanTab = 'editor' | 'remaps' | 'comparison' | 'simulation';
+export type PlanTab =
+  'editor' | 'remaps' | 'comparison' | 'extraction' | 'simulation';
 
-const VALID_TABS: PlanTab[] = ['editor', 'remaps', 'comparison', 'simulation'];
+const VALID_TABS: PlanTab[] = [
+  'editor',
+  'remaps',
+  'comparison',
+  'extraction',
+  'simulation',
+];
 
 interface PlanSearch {
   tab?: PlanTab;

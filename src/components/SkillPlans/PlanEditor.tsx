@@ -59,6 +59,7 @@ import { RemapRow } from '../Remaps/RemapRow';
 import { ImportPlanDialog } from './ImportPlanDialog';
 import { PlanComparisonTab } from './PlanComparisonTab';
 import { PlanEntryRow } from './PlanEntryRow';
+import { PlanExtractionTab } from './PlanExtractionTab';
 import { PlanRemapsTab } from './PlanRemapsTab';
 import { SimulationTab } from './SimulationTab';
 import { SkillPlanValidationDisplay } from './SkillPlanValidationDisplay';
@@ -651,6 +652,7 @@ export function PlanEditor({ planId }: PlanEditorProps) {
             <TabsTrigger value="editor">Plan Editor</TabsTrigger>
             <TabsTrigger value="remaps">Remaps</TabsTrigger>
             <TabsTrigger value="comparison">Character Comparison</TabsTrigger>
+            <TabsTrigger value="extraction">Extraction Comparison</TabsTrigger>
             <TabsTrigger value="simulation">Simulation</TabsTrigger>
           </TabsList>
         </div>
@@ -756,6 +758,10 @@ export function PlanEditor({ planId }: PlanEditorProps) {
 
         <TabsContent value="comparison" className="flex-1 min-h-0 mt-0">
           <PlanComparisonTab planId={planId} />
+        </TabsContent>
+
+        <TabsContent value="extraction" className="flex-1 min-h-0 mt-0">
+          <PlanExtractionTab planId={planId} />
         </TabsContent>
 
         <TabsContent value="simulation" className="flex-1 min-h-0 mt-0">

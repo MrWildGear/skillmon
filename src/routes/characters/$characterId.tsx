@@ -118,6 +118,11 @@ function CharacterDetailLayout() {
                 label: 'Plans',
               },
               {
+                to: '/characters/$characterId/extraction',
+                params: { characterId },
+                label: 'Extraction',
+              },
+              {
                 to: '/characters/$characterId/settings',
                 params: { characterId },
                 label: 'Settings',

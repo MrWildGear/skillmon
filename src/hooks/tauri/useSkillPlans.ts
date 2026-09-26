@@ -140,6 +140,14 @@ function invalidatePlanDerivedCaches(queryClient: QueryClient, planId: number) {
   for (const queryKey of keys) {
     queryClient.invalidateQueries({ queryKey });
   }
+  // Any character may use this plan as its Master or Extraction Plan, and every
+  // extraction comparison depends on the characters' Master Plans.
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionAnalysisRoot(),
+  });
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionComparisonAllRoot(),
+  });
 }
 
 export function useSkillPlans() {

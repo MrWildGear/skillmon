@@ -16,6 +16,10 @@ React 19 + TypeScript frontend for skillmon. Always load `docs/context/eve.md` f
 
 **Plan group** — a presentational folder containing skill plans and/or other plan groups. Rendered as a tree on `/plans` and `/characters/$characterId/plans` via shadcn-tree-view. Folders and plans mix freely at any level; root-level ungrouped plans sit alongside top-level folders. Expanded-group state persists in `app_settings`. Backend owns the tree shape; see backend `CONTEXT.md`.
 
+**Comparison character filter** — the "Filter Characters" menu (`CharacterFilterMenu`) on the plan page's Character Comparison and Extraction Comparison tabs. Each tab persists its own excluded-character list in `app_settings`; pick the list with a scope passed to `useExcludedComparisonCharacters` / `usePersistExcludedComparisonCharacters`.
+
+**Extraction Comparison** — plan-page tab that treats the viewed plan as every character's Extraction Plan: only SP in its skills counts, above each character's own assigned Master Skill Plan (characters with none have nothing protected). Shows each character's eligible SP and Skill Extractors needed, with totals over the filtered characters.
+
 **Tauri command** — a Rust function exposed to the frontend via `invoke()`. Typed wrappers live in `src/hooks/tauri/`.
 
 **Route** — a TanStack Router file-based route under `src/routes/`. The route tree is auto-generated; never edit `routeTree.gen.ts`.
