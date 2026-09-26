@@ -54,12 +54,30 @@ pub async fn set_expanded_plan_groups(pool: &Pool, group_ids: &[i64]) -> Result<
 }
 
 const EXCLUDED_COMPARISON_CHARACTERS_KEY: &str = "excluded_comparison_characters";
+const EXCLUDED_EXTRACTION_CHARACTERS_KEY: &str = "excluded_extraction_characters";
 
 /// Returns persisted character ids excluded from the plan comparison tab,
 /// filtered to ids that still exist in `characters` so stale ids drop silently.
 /// Empty Vec = nothing excluded (default for new users).
 pub async fn get_excluded_comparison_characters(pool: &Pool) -> Result<Vec<i64>> {
-    let Some(raw) = get_app_setting(pool, EXCLUDED_COMPARISON_CHARACTERS_KEY).await? else {
+    get_excluded_characters(pool, EXCLUDED_COMPARISON_CHARACTERS_KEY).await
+}
+
+pub async fn set_excluded_comparison_characters(pool: &Pool, character_ids: &[i64]) -> Result<()> {
+    set_excluded_characters(pool, EXCLUDED_COMPARISON_CHARACTERS_KEY, character_ids).await
+}
+
+/// Same as the plan comparison filter, but persisted separately so the two can differ.
+pub async fn get_excluded_extraction_characters(pool: &Pool) -> Result<Vec<i64>> {
+    get_excluded_characters(pool, EXCLUDED_EXTRACTION_CHARACTERS_KEY).await
+}
+
+pub async fn set_excluded_extraction_characters(pool: &Pool, character_ids: &[i64]) -> Result<()> {
+    set_excluded_characters(pool, EXCLUDED_EXTRACTION_CHARACTERS_KEY, character_ids).await
+}
+
+async fn get_excluded_characters(pool: &Pool, key: &str) -> Result<Vec<i64>> {
+    let Some(raw) = get_app_setting(pool, key).await? else {
         return Ok(Vec::new());
     };
     let existing = sqlx::query_scalar::<_, i64>(
@@ -72,7 +90,7 @@ pub async fn get_excluded_comparison_characters(pool: &Pool) -> Result<Vec<i64>>
     Ok(existing)
 }
 
-pub async fn set_excluded_comparison_characters(pool: &Pool, character_ids: &[i64]) -> Result<()> {
+async fn set_excluded_characters(pool: &Pool, key: &str, character_ids: &[i64]) -> Result<()> {
     let json = serde_json::to_string(character_ids)?;
-    set_app_setting(pool, EXCLUDED_COMPARISON_CHARACTERS_KEY, &json).await
+    set_app_setting(pool, key, &json).await
 }

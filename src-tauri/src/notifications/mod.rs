@@ -54,6 +54,8 @@ impl NotificationProcessor {
 
     fn register_checkers(&mut self) {
         self.checkers.push(Arc::new(checkers::SkillQueueLowChecker));
+        self.checkers
+            .push(Arc::new(checkers::ExtractionReadyChecker));
     }
 
     pub async fn process_data_updated(

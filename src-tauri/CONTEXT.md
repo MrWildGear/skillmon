@@ -28,6 +28,8 @@ Rust + Tauri v2 backend for skillmon. Always load `docs/context/eve.md` first fo
 
 **App settings** — app-wide key/value settings stored in the `app_settings` SQLite table (`key TEXT PRIMARY KEY, value TEXT`). DB operations in `src-tauri/src/db/app_settings.rs`; commands in `src-tauri/src/commands/settings.rs`. Distinct from per-character `notification_settings` and the `enabled_features` table.
 
+**Extraction settings** — `character_extraction_settings` links a character to its Master Skill Plan and Extraction Plan (both nullable, `ON DELETE SET NULL`) and stores `last_notified_extractions`, so the `skill_extraction_ready` checker only notifies when the available extractor count rises. Analysis lives in `src-tauri/src/extraction/` (pure maths in `calc.rs`, `analyze()` shared by the command and the checker).
+
 ## Architectural rules
 
 - Tauri commands return `Result<T, String>`; use `anyhow` internally and stringify errors at the command boundary.

@@ -37,6 +37,18 @@ Game concepts used across the skillmon codebase. Load this before any frontend o
 - **Merge to new plan (Mode 1)** — produces a brand-new plan from the union of two or more sources. No plan is the authority; merge order is just the order the user arranges the sources.
 - **Merge into this plan (Mode 2)** — grows one existing **target plan** in place by appending one or more incoming plans after its current last entry. The target is always the authoritative first source, so its existing entries, their order, entry types, and its own remaps are preserved unchanged. A skill-level already in the target (or earlier in the incoming order) is skipped; if every incoming skill-level is already present the merge is a valid no-op that adds nothing.
 
+**Skill Extractor** — an item that removes 500,000 SP from a character and produces a Skill Injector. Rules skillmon relies on:
+
+- It can only be used while the character has at least 5,500,000 total SP, so an extraction can never take trained SP below 5,000,000.
+- It takes SP only from trained skills. **Unallocated SP cannot be extracted directly**; it must first be allocated to a skill.
+- A skill can't be reduced below a level that another trained skill needs as a prerequisite, so dependents must be extracted first. This affects extraction order, not the total available.
+
+**Master Skill Plan** — a skill plan assigned to a character as the set of skills and levels to keep. Every planned level and its full prerequisite closure is **protected**, even when those prerequisites aren't listed in the plan. Plans stay global; the assignment is per character.
+
+**Extraction Plan** — a skill plan assigned to a character listing skills trained specifically for extraction. skillmon tracks its progress and notifies when its eligible SP allows at least one Skill Extractor.
+
+**Eligible SP** — trained SP above the protected level of each skill (all of a skill's SP when the Master Skill Plan doesn't protect it). Unallocated SP is never eligible. Extractions available = min(floor(eligible / 500k), floor((trained SP − 5M) / 500k)).
+
 **Training time** — how long a skill level takes to complete. Determined by SP required, character attributes, and any implant bonuses.
 
 **Certificate** — a CCP-defined collection of skills at specified levels representing a competency. Not directly used in skillmon yet but present in SDE.

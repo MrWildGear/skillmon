@@ -12,6 +12,7 @@ mod commands;
 mod db;
 mod esi;
 mod esi_helpers;
+mod extraction;
 mod features;
 mod notifications;
 mod refresh;
@@ -414,7 +415,12 @@ pub fn run() {
             commands::settings::set_feature_enabled,
             commands::settings::get_optional_features,
             commands::settings::get_character_feature_scope_status,
-            commands::esi_snapshot::get_esi_snapshot
+            commands::esi_snapshot::get_esi_snapshot,
+            commands::extraction::get_extraction_analysis,
+            commands::extraction::set_character_extraction_plans,
+            commands::extraction::compare_extraction_with_all_characters,
+            commands::extraction::get_excluded_extraction_characters,
+            commands::extraction::set_excluded_extraction_characters
         ]);
 
     #[cfg(feature = "e2e-testing")]
