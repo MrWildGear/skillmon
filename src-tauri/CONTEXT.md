@@ -24,6 +24,8 @@ Rust + Tauri v2 backend for skillmon. Always load `docs/context/eve.md` first fo
 
 **Plan group** — a presentational folder for organising skill plans. Self-referential tree (`parent_group_id` nullable, root = NULL), max 3 levels of nesting. Plans link to a group via nullable `skill_plans.group_id`; ungrouped plans live at root. Drag-and-drop reorder/reparent goes through the unified `move_node` command. See [`docs/adr/0003-plan-grouping-tree.md`](docs/adr/0003-plan-grouping-tree.md).
 
+**Parent plan** — `skill_plans.parent_plan_id` (nullable, `ON DELETE SET NULL`) links a child plan to one parent; `parent_sort_order` orders the children. Nesting is one level: a parent can't have a parent, and a plan with children can't become a child (`db::skill_plans::set_plan_parent`). Children are not copied into the parent — `get_effective_plan_entries` resolves own entries then children's, first occurrence wins. Extraction, plan comparison and simulation read the effective plan; editing commands only touch the plan's own rows. Unlike plan groups, this changes what a plan contains, not where it is shown.
+
 **`move_node` command** — unified Tauri command for both reordering and reparenting plans or groups in the plan tree. Payload is a discriminated union `{ kind: "plan" | "group", id, new_parent_group_id, new_sort_order }`. Runs cycle + depth checks (groups only) and rewrites sibling `sort_order` in one transaction.
 
 **App settings** — app-wide key/value settings stored in the `app_settings` SQLite table (`key TEXT PRIMARY KEY, value TEXT`). DB operations in `src-tauri/src/db/app_settings.rs`; commands in `src-tauri/src/commands/settings.rs`. Distinct from per-character `notification_settings` and the `enabled_features` table.

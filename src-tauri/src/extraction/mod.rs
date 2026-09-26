@@ -63,7 +63,9 @@ pub struct ExtractionAnalysis {
 
 async fn master_closure(pool: &db::Pool, plan_id: i64) -> Result<HashSet<PlanNode>> {
     let mut dag = PlanDag::new();
-    for (skill_type_id, level) in db::skill_plans::get_plan_nodes_in_order(pool, plan_id).await? {
+    for (skill_type_id, level) in
+        db::skill_plans::get_effective_plan_nodes_in_order(pool, plan_id).await?
+    {
         dag.add_recursive(
             pool,
             PlanNode {
@@ -77,7 +79,7 @@ async fn master_closure(pool: &db::Pool, plan_id: i64) -> Result<HashSet<PlanNod
 }
 
 async fn plan_target_levels(pool: &db::Pool, plan_id: i64) -> Result<HashMap<i64, i64>> {
-    let nodes = db::skill_plans::get_plan_nodes_in_order(pool, plan_id).await?;
+    let nodes = db::skill_plans::get_effective_plan_nodes_in_order(pool, plan_id).await?;
     Ok(calc::protected_levels(nodes.into_iter().map(
         |(skill_type_id, level)| PlanNode {
             skill_type_id,
@@ -372,6 +374,43 @@ mod tests {
         assert_eq!(plan.summary.eligible_sp, gun_eligible);
         assert_eq!(plan.target_sp, utils::calculate_sp_for_level(1, 5));
         assert_eq!(plan.trained_sp, gun_iv);
+    }
+
+    #[tokio::test]
+    async fn analyze_protects_skills_from_child_plans_of_master() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+
+        let gun_v = utils::calculate_sp_for_level(1, 5);
+        seed_character(pool, &[(GUNNERY, 5, gun_v)]).await;
+
+        let master = fixtures::create_skill_plan(pool, "Master").await;
+        let child = fixtures::create_skill_plan(pool, "Child").await;
+        fixtures::add_plan_entry(pool, child, GUNNERY, 3, "Planned").await;
+        db::extraction::set_extraction_plans(pool, CHARACTER_ID, Some(master), None)
+            .await
+            .unwrap();
+
+        let gunnery = |analysis: &ExtractionAnalysis| {
+            analysis
+                .rows
+                .iter()
+                .find(|r| r.skill_type_id == GUNNERY)
+                .unwrap()
+                .protected_level
+        };
+
+        assert_eq!(gunnery(&analyze(pool, CHARACTER_ID).await.unwrap()), 0);
+
+        db::skill_plans::set_plan_parent(pool, child, Some(master))
+            .await
+            .unwrap();
+        assert_eq!(gunnery(&analyze(pool, CHARACTER_ID).await.unwrap()), 3);
+
+        db::skill_plans::set_plan_parent(pool, child, None)
+            .await
+            .unwrap();
+        assert_eq!(gunnery(&analyze(pool, CHARACTER_ID).await.unwrap()), 0);
     }
 
     #[tokio::test]

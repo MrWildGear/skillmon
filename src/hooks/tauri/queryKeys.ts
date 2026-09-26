@@ -16,6 +16,9 @@ export const queryKeys = {
   skillPlanWithEntries: (planId: number | null) =>
     ['skillPlanWithEntries', planId] as const,
   skillPlanWithEntriesAll: () => ['skillPlanWithEntries'] as const,
+  effectivePlanEntries: (planId: number | null) =>
+    ['effectivePlanEntries', planId] as const,
+  effectivePlanEntriesAll: () => ['effectivePlanEntries'] as const,
   skillPlanValidation: (planId: number | null) =>
     ['skillPlanValidation', planId] as const,
   skillPlanValidationAll: () => ['skillPlanValidation'] as const,

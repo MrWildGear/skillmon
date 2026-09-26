@@ -172,6 +172,26 @@ export function PlanTree({
   const canDrop = (sourceId: string, target: DropTarget): boolean =>
     isDropAllowed(sourceId, target, nodeIndex);
 
+  // Short label shown next to a plan: its parent's name, or how many plans it includes.
+  const planRelations = useMemo(() => {
+    const relations = new Map<number, string>();
+    const byId = new Map((plans ?? []).map((p) => [p.plan_id, p]));
+    const childCounts = new Map<number, number>();
+    for (const plan of plans ?? []) {
+      if (plan.parent_plan_id == null) continue;
+      const parent = byId.get(plan.parent_plan_id);
+      if (parent) relations.set(plan.plan_id, `↳ ${parent.name}`);
+      childCounts.set(
+        plan.parent_plan_id,
+        (childCounts.get(plan.parent_plan_id) ?? 0) + 1
+      );
+    }
+    for (const [planId, count] of childCounts) {
+      relations.set(planId, `+${count}`);
+    }
+    return relations;
+  }, [plans]);
+
   const treeData: PlanItem[] = useMemo(() => {
     const build = (node: PlanTreeNode, depth: number): PlanItem => {
       if (node.kind === 'group') {
@@ -320,9 +340,21 @@ export function PlanTree({
             onExpandedChange={onExpandedChange}
             onDrop={handleDrop}
             canDrop={canDrop}
-            renderItem={({ item }) => (
-              <span className="truncate leading-none">{item.name}</span>
-            )}
+            renderItem={({ item }) => {
+              const node = parseNodeId(item.id);
+              const relation =
+                node?.kind === 'plan' ? planRelations.get(node.id) : undefined;
+              return (
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="truncate leading-none">{item.name}</span>
+                  {relation && (
+                    <span className="shrink-0 truncate text-xs leading-none text-muted-foreground">
+                      {relation}
+                    </span>
+                  )}
+                </span>
+              );
+            }}
           />
         )}
       </div>
