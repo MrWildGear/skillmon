@@ -18,6 +18,14 @@ pub async fn set_app_setting(pool: &Pool, key: &str, value: &str) -> Result<()> 
     Ok(())
 }
 
+pub async fn delete_app_setting(pool: &Pool, key: &str) -> Result<()> {
+    sqlx::query("DELETE FROM app_settings WHERE key = ?")
+        .bind(key)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn get_boolean_app_setting(pool: &Pool, key: &str) -> Result<bool> {
     Ok(get_app_setting(pool, key)
         .await?

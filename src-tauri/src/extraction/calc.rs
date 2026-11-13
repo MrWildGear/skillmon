@@ -46,6 +46,18 @@ pub fn eligible_for_skill(skillpoints: i64, rank: i64, protected_level: i64) -> 
     (skillpoints - protected_sp(rank, protected_level)).max(0)
 }
 
+/// Eligible SP an Extraction Plan accounts for: SP past the plan's target level was
+/// not trained by the plan, so it is excluded (e.g. Science V when the plan needs Science I).
+pub fn plan_eligible_for_skill(
+    skillpoints: i64,
+    rank: i64,
+    protected_level: i64,
+    target_level: i64,
+) -> i64 {
+    let target_sp = utils::calculate_sp_for_level(rank, target_level as i32);
+    eligible_for_skill(skillpoints.min(target_sp), rank, protected_level)
+}
+
 /// `total_sp` is the character's trained SP; unallocated SP is never extractable.
 pub fn summarize(eligible_sp: i64, total_sp: i64) -> ExtractionSummary {
     let eligible_sp = eligible_sp.max(0);
@@ -146,6 +158,30 @@ mod tests {
         assert_eq!(s.leftover_sp, 300_000);
         assert_eq!(s.blocked_by_floor_sp, 0);
         assert_eq!(s.sp_to_next_extraction, 300_000);
+    }
+
+    #[test]
+    fn plan_eligible_ignores_sp_beyond_plan_target() {
+        let rank = 1;
+        let sp_v = utils::calculate_sp_for_level(rank, 5);
+        let sp_i = utils::calculate_sp_for_level(rank, 1);
+        assert_eq!(plan_eligible_for_skill(sp_v, rank, 0, 1), sp_i);
+        assert_eq!(plan_eligible_for_skill(sp_v, rank, 1, 1), 0);
+        assert_eq!(plan_eligible_for_skill(sp_i / 2, rank, 0, 5), sp_i / 2);
+    }
+
+    #[test]
+    fn extraction_counts_only_once_a_full_500k_is_eligible() {
+        let below = summarize(EXTRACT_SP - 1, 10_000_000);
+        assert_eq!(below.available_extractions, 0);
+        assert_eq!(below.sp_to_next_extraction, 1);
+
+        let exact = summarize(EXTRACT_SP, 10_000_000);
+        assert_eq!(exact.available_extractions, 1);
+
+        let just_past = summarize(2 * EXTRACT_SP - 1, 10_000_000);
+        assert_eq!(just_past.available_extractions, 1);
+        assert_eq!(just_past.leftover_sp, EXTRACT_SP - 1);
     }
 
     #[test]

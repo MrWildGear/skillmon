@@ -1,13 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 
 import type {
   CharacterExtractionComparison,
   ExtractionAnalysis,
+  ExtractionDefaults,
+  ExtractionOverviewRow,
 } from '@/generated/types';
+import { useEsiStore } from '@/stores/esiStore';
 
 import { queryKeys } from './queryKeys';
 import { useCharacterSkills } from './useCharacterSkills';
+
+function invalidateExtractionResults(queryClient: QueryClient) {
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionAnalysisRoot(),
+  });
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionComparisonAllRoot(),
+  });
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionOverview(),
+  });
+}
 
 export function useExtractionAnalysis(characterId: number | null) {
   // Keyed on trained SP so the analysis refetches whenever a skills refresh changes it.
@@ -33,6 +53,51 @@ export function useExtractionAnalysis(characterId: number | null) {
   });
 }
 
+export function useExtractionOverview() {
+  // Keyed on every character's trained SP so a skills refresh refetches it.
+  const spFingerprint = useEsiStore((s) =>
+    Object.entries(s.skills)
+      .map(([id, slice]) => `${id}:${slice.data?.totalSp ?? ''}`)
+      .join(',')
+  );
+
+  return useQuery<ExtractionOverviewRow[]>({
+    queryKey: [...queryKeys.extractionOverview(), spFingerprint],
+    queryFn: () => invoke<ExtractionOverviewRow[]>('get_extraction_overview'),
+    // Derived from editable plans, so never serve a cached copy.
+    staleTime: 0,
+  });
+}
+
+export function useExtractionDefaults() {
+  return useQuery<ExtractionDefaults>({
+    queryKey: queryKeys.extractionDefaults(),
+    queryFn: () => invoke<ExtractionDefaults>('get_extraction_defaults'),
+  });
+}
+
+export function useSetExtractionDefaults() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (params: {
+      masterPlanId: number | null;
+      extractionPlanId: number | null;
+    }) => {
+      return invoke<void>('set_extraction_defaults', {
+        masterPlanId: params.masterPlanId,
+        extractionPlanId: params.extractionPlanId,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.extractionDefaults(),
+      });
+      invalidateExtractionResults(queryClient);
+    },
+  });
+}
+
 export function useSetCharacterExtractionPlans() {
   const queryClient = useQueryClient();
 
@@ -54,6 +119,9 @@ export function useSetCharacterExtractionPlans() {
       });
       queryClient.invalidateQueries({
         queryKey: queryKeys.extractionComparisonAllRoot(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.extractionOverview(),
       });
     },
   });

@@ -422,7 +422,10 @@ pub fn run() {
             commands::extraction::set_character_extraction_plans,
             commands::extraction::compare_extraction_with_all_characters,
             commands::extraction::get_excluded_extraction_characters,
-            commands::extraction::set_excluded_extraction_characters
+            commands::extraction::set_excluded_extraction_characters,
+            commands::extraction::get_extraction_overview,
+            commands::extraction::get_extraction_defaults,
+            commands::extraction::set_extraction_defaults
         ]);
 
     #[cfg(feature = "e2e-testing")]

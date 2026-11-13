@@ -165,6 +165,9 @@ function invalidatePlanDerivedCaches(queryClient: QueryClient, planId: number) {
   queryClient.invalidateQueries({
     queryKey: queryKeys.extractionComparisonAllRoot(),
   });
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.extractionOverview(),
+  });
 }
 
 export function useSkillPlans() {

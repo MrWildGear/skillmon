@@ -68,6 +68,8 @@ export const queryKeys = {
   extractionAnalysis: (characterId: number | null) =>
     ['extractionAnalysis', characterId] as const,
   extractionAnalysisRoot: () => ['extractionAnalysis'] as const,
+  extractionOverview: () => ['extractionOverview'] as const,
+  extractionDefaults: () => ['extractionDefaults'] as const,
 
   skillDetails: (skillId: number | null, characterId: number | null) =>
     ['skillDetails', skillId, characterId] as const,

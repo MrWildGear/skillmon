@@ -1,9 +1,9 @@
 import type { ExtractionPlanProgress as Progress } from '@/generated/types';
 import { formatNumber, formatSkillpoints } from '@/lib/utils';
 
-const EXTRACT_SP = 500_000;
+export const EXTRACT_SP = 500_000;
 
-function Bar({ percent }: { percent: number }) {
+export function Bar({ percent }: { percent: number }) {
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-primary/20">
       <div
@@ -32,6 +32,11 @@ export function ExtractionPlanProgress({ progress }: { progress: Progress }) {
           <span className="font-semibold text-status-training">
             {formatNumber(summary.available_extractions)} Skill Extractor
             {summary.available_extractions === 1 ? '' : 's'}
+          </span>
+          <span className="text-muted-foreground">
+            {' '}
+            of {formatNumber(progress.extractions_at_completion)} for the full
+            plan
           </span>
         </span>
       </div>
