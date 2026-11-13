@@ -27,8 +27,8 @@ export function SkillExtraction({ characterId }: { characterId: number }) {
       <div className="p-4 space-y-6 max-w-5xl">
         <ExtractionPlanPickers
           characterId={characterId}
-          masterPlanId={analysis?.master_plan_id ?? null}
-          extractionPlanId={analysis?.extraction_plan_id ?? null}
+          masterPlanId={analysis?.own_master_plan_id ?? null}
+          extractionPlanId={analysis?.own_extraction_plan_id ?? null}
         />
         {match({ analysis, isLoading, error })
           .with({ isLoading: true }, () => (

@@ -44,14 +44,20 @@ pub struct ExtractionPlanProgress {
     pub summary: ExtractionSummary,
     pub trained_sp: i64_ts,
     pub target_sp: i64_ts,
+    /// Skill Extractors usable once every plan skill reaches its target level.
+    pub extractions_at_completion: i64_ts,
 }
 
 #[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct ExtractionAnalysis {
     pub character_id: i64_ts,
+    /// Effective plans: the character's own, or the app-wide default when it has none.
     pub master_plan_id: Option<i64_ts>,
     pub extraction_plan_id: Option<i64_ts>,
+    /// The character's own choices; `None` means it follows the default.
+    pub own_master_plan_id: Option<i64_ts>,
+    pub own_extraction_plan_id: Option<i64_ts>,
     /// Trained SP only; unallocated SP is excluded because extractors cannot take it.
     pub total_sp: i64_ts,
     pub unallocated_sp: i64_ts,
@@ -93,9 +99,7 @@ fn rank_of(ranks: &HashMap<i64, utils::SkillAttributes>, skill_type_id: i64) -> 
 }
 
 pub async fn analyze(pool: &db::Pool, character_id: i64) -> Result<ExtractionAnalysis> {
-    let settings = db::extraction::get_extraction_settings(pool, character_id)
-        .await?
-        .unwrap_or_default();
+    let settings = db::extraction::get_effective_extraction_settings(pool, character_id).await?;
     let character = db::get_character(pool, character_id).await?;
     let skills = db::get_character_skills(pool, character_id).await?;
 
@@ -134,12 +138,18 @@ pub async fn analyze(pool: &db::Pool, character_id: i64) -> Result<ExtractionAna
             continue;
         }
 
-        let in_extraction_plan = extraction_targets
+        let target_level = extraction_targets
             .as_ref()
-            .is_some_and(|t| t.contains_key(&skill.skill_id));
+            .and_then(|t| t.get(&skill.skill_id).copied());
+        let in_extraction_plan = target_level.is_some();
         overall_eligible += eligible_sp;
-        if in_extraction_plan {
-            plan_eligible += eligible_sp;
+        if let Some(target_level) = target_level {
+            plan_eligible += calc::plan_eligible_for_skill(
+                skill.skillpoints_in_skill,
+                rank,
+                protected_level,
+                target_level,
+            );
         }
 
         let info = names.get(&skill.skill_id);
@@ -174,17 +184,28 @@ pub async fn analyze(pool: &db::Pool, character_id: i64) -> Result<ExtractionAna
                 .iter()
                 .map(|s| (s.skill_id, s.skillpoints_in_skill))
                 .collect();
-            let (mut trained_sp, mut target_sp) = (0, 0);
+            let (mut trained_sp, mut target_sp, mut completed_eligible) = (0, 0, 0);
             for (&skill_id, &level) in targets {
-                let target = utils::calculate_sp_for_level(rank_of(&ranks, skill_id), level as i32);
+                let rank = rank_of(&ranks, skill_id);
+                let target = utils::calculate_sp_for_level(rank, level as i32);
+                let current = sp_by_skill.get(&skill_id).copied().unwrap_or(0);
                 target_sp += target;
-                trained_sp += sp_by_skill.get(&skill_id).copied().unwrap_or(0).min(target);
+                trained_sp += current.min(target);
+                completed_eligible += calc::plan_eligible_for_skill(
+                    target,
+                    rank,
+                    protected.get(&skill_id).copied().unwrap_or(0),
+                    level,
+                );
             }
+            let completed_total_sp = total_sp + (target_sp - trained_sp);
             Some(ExtractionPlanProgress {
                 plan_id,
                 summary: calc::summarize(plan_eligible, total_sp),
                 trained_sp,
                 target_sp,
+                extractions_at_completion: calc::summarize(completed_eligible, completed_total_sp)
+                    .available_extractions,
             })
         }
         _ => None,
@@ -194,6 +215,8 @@ pub async fn analyze(pool: &db::Pool, character_id: i64) -> Result<ExtractionAna
         character_id,
         master_plan_id: settings.master_plan_id,
         extraction_plan_id: settings.extraction_plan_id,
+        own_master_plan_id: settings.own.master_plan_id,
+        own_extraction_plan_id: settings.own.extraction_plan_id,
         total_sp,
         unallocated_sp: character.as_ref().map_or(0, |c| c.unallocated_sp),
         is_omega: character.as_ref().is_none_or(|c| c.is_omega),
@@ -230,9 +253,10 @@ pub async fn compare_all_characters(
 
     let mut comparisons = Vec::with_capacity(characters.len());
     for character in characters {
-        let master_plan_id = db::extraction::get_extraction_settings(pool, character.character_id)
-            .await?
-            .and_then(|s| s.master_plan_id);
+        let master_plan_id =
+            db::extraction::get_effective_extraction_settings(pool, character.character_id)
+                .await?
+                .master_plan_id;
         let protected = match master_plan_id {
             Some(plan_id) => {
                 if let Entry::Vacant(entry) = protection_by_master.entry(plan_id) {
@@ -252,16 +276,17 @@ pub async fn compare_all_characters(
         let total_sp: i64 = skills.iter().map(|s| s.skillpoints_in_skill).sum();
         let eligible_sp: i64 = skills
             .iter()
-            .filter(|s| extraction_skills.contains_key(&s.skill_id))
-            .map(|s| {
+            .filter_map(|s| {
+                let target_level = *extraction_skills.get(&s.skill_id)?;
                 let protected_level = protected
                     .and_then(|p| p.get(&s.skill_id).copied())
                     .unwrap_or(0);
-                calc::eligible_for_skill(
+                Some(calc::plan_eligible_for_skill(
                     s.skillpoints_in_skill,
                     rank_of(&ranks, s.skill_id),
                     protected_level,
-                )
+                    target_level,
+                ))
             })
             .sum();
 
@@ -275,6 +300,44 @@ pub async fn compare_all_characters(
         });
     }
     Ok(comparisons)
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize)]
+pub struct ExtractionOverviewRow {
+    pub character_id: i64_ts,
+    pub character_name: String,
+    pub extraction_plan_id: i64_ts,
+    /// True when the plan comes from the app-wide default rather than the character.
+    pub extraction_plan_is_default: bool,
+    pub is_omega: bool,
+    pub summary: ExtractionSummary,
+    pub trained_sp: i64_ts,
+    pub target_sp: i64_ts,
+    pub extractions_at_completion: i64_ts,
+}
+
+/// Extraction Plan progress for every character that has an effective Extraction Plan.
+pub async fn overview(pool: &db::Pool) -> Result<Vec<ExtractionOverviewRow>> {
+    let mut rows = Vec::new();
+    for character in db::get_all_characters(pool).await? {
+        let analysis = analyze(pool, character.character_id).await?;
+        let Some(plan) = analysis.extraction_plan else {
+            continue;
+        };
+        rows.push(ExtractionOverviewRow {
+            character_id: character.character_id,
+            character_name: character.character_name,
+            extraction_plan_id: plan.plan_id,
+            extraction_plan_is_default: analysis.own_extraction_plan_id.is_none(),
+            is_omega: character.is_omega,
+            summary: plan.summary,
+            trained_sp: plan.trained_sp,
+            target_sp: plan.target_sp,
+            extractions_at_completion: plan.extractions_at_completion,
+        });
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -454,5 +517,144 @@ mod tests {
         );
         // Well under 5.5M trained SP, so the floor blocks every extraction.
         assert_eq!(c.summary.available_extractions, 0);
+    }
+
+    #[tokio::test]
+    async fn analyze_falls_back_to_defaults_until_character_overrides() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+
+        seed_character(pool, &[(GUNNERY, 5, utils::calculate_sp_for_level(1, 5))]).await;
+        let default_master = fixtures::create_skill_plan(pool, "Default Master").await;
+        fixtures::add_plan_entry(pool, default_master, GUNNERY, 3, "Planned").await;
+        let default_extraction = fixtures::create_skill_plan(pool, "Default Farm").await;
+        fixtures::add_plan_entry(pool, default_extraction, GUNNERY, 5, "Planned").await;
+        db::extraction::set_extraction_defaults(
+            pool,
+            db::extraction::ExtractionDefaults {
+                master_plan_id: Some(default_master),
+                extraction_plan_id: Some(default_extraction),
+            },
+        )
+        .await
+        .unwrap();
+
+        let analysis = analyze(pool, CHARACTER_ID).await.unwrap();
+        assert_eq!(analysis.master_plan_id, Some(default_master));
+        assert_eq!(analysis.extraction_plan_id, Some(default_extraction));
+        assert_eq!(analysis.own_master_plan_id, None);
+        assert_eq!(analysis.rows[0].protected_level, 3);
+
+        let own_master = fixtures::create_skill_plan(pool, "Own Master").await;
+        fixtures::add_plan_entry(pool, own_master, GUNNERY, 4, "Planned").await;
+        db::extraction::set_extraction_plans(pool, CHARACTER_ID, Some(own_master), None)
+            .await
+            .unwrap();
+
+        let analysis = analyze(pool, CHARACTER_ID).await.unwrap();
+        assert_eq!(analysis.master_plan_id, Some(own_master));
+        assert_eq!(analysis.extraction_plan_id, Some(default_extraction));
+        assert_eq!(analysis.rows[0].protected_level, 4);
+
+        db::skill_plans::delete_skill_plan(pool, default_extraction)
+            .await
+            .unwrap();
+        let analysis = analyze(pool, CHARACTER_ID).await.unwrap();
+        assert_eq!(analysis.extraction_plan_id, None);
+        assert!(analysis.extraction_plan.is_none());
+    }
+
+    #[tokio::test]
+    async fn extractions_at_completion_counts_untrained_plan_skills_at_target() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+
+        // Enough trained SP outside the plan that the 5.5M floor isn't the limit.
+        seed_character(pool, &[(SPACESHIP_COMMAND, 5, 6_000_000)]).await;
+        let farm = fixtures::create_skill_plan(pool, "Farm").await;
+        fixtures::add_plan_entry(pool, farm, CALDARI_FRIGATE, 5, "Planned").await;
+        db::extraction::set_extraction_plans(pool, CHARACTER_ID, None, Some(farm))
+            .await
+            .unwrap();
+
+        let plan = analyze(pool, CHARACTER_ID)
+            .await
+            .unwrap()
+            .extraction_plan
+            .unwrap();
+        assert_eq!(plan.summary.available_extractions, 0);
+        // Caldari Frigate V (rank 2) is 512k SP: one full extraction once trained.
+        assert_eq!(plan.extractions_at_completion, 1);
+    }
+
+    #[tokio::test]
+    async fn extraction_plan_ignores_sp_above_a_prerequisite_target_level() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+
+        // Spaceship Command V is 256k, but the plan only needs level I (as Caldari Frigate's prerequisite).
+        seed_character(
+            pool,
+            &[
+                (SPACESHIP_COMMAND, 5, utils::calculate_sp_for_level(1, 5)),
+                (GUNNERY, 5, 6_000_000),
+            ],
+        )
+        .await;
+        let farm = fixtures::create_skill_plan(pool, "Farm").await;
+        fixtures::add_plan_entry(pool, farm, SPACESHIP_COMMAND, 1, "Prerequisite").await;
+        fixtures::add_plan_entry(pool, farm, CALDARI_FRIGATE, 5, "Planned").await;
+        db::extraction::set_extraction_plans(pool, CHARACTER_ID, None, Some(farm))
+            .await
+            .unwrap();
+
+        let plan = analyze(pool, CHARACTER_ID)
+            .await
+            .unwrap()
+            .extraction_plan
+            .unwrap();
+        assert_eq!(
+            plan.summary.eligible_sp,
+            utils::calculate_sp_for_level(1, 1)
+        );
+        assert_eq!(plan.summary.available_extractions, 0);
+        // Caldari Frigate V (512k) + Spaceship Command I: still one extractor, not more.
+        assert_eq!(plan.extractions_at_completion, 1);
+
+        let compared = compare_all_characters(pool, farm).await.unwrap();
+        assert_eq!(compared[0].summary.eligible_sp, plan.summary.eligible_sp);
+    }
+
+    #[tokio::test]
+    async fn overview_lists_only_characters_with_an_effective_extraction_plan() {
+        let db = TestDb::new_with_sde().await.unwrap();
+        let pool = &db.pool;
+
+        seed_character(pool, &[(GUNNERY, 4, utils::calculate_sp_for_level(1, 4))]).await;
+        assert!(overview(pool).await.unwrap().is_empty());
+
+        let farm = fixtures::create_skill_plan(pool, "Farm").await;
+        fixtures::add_plan_entry(pool, farm, GUNNERY, 5, "Planned").await;
+        db::extraction::set_extraction_defaults(
+            pool,
+            db::extraction::ExtractionDefaults {
+                master_plan_id: None,
+                extraction_plan_id: Some(farm),
+            },
+        )
+        .await
+        .unwrap();
+
+        let rows = overview(pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].extraction_plan_id, farm);
+        assert!(rows[0].extraction_plan_is_default);
+        assert_eq!(rows[0].target_sp, utils::calculate_sp_for_level(1, 5));
+        assert_eq!(rows[0].trained_sp, utils::calculate_sp_for_level(1, 4));
+
+        db::extraction::set_extraction_plans(pool, CHARACTER_ID, None, Some(farm))
+            .await
+            .unwrap();
+        assert!(!overview(pool).await.unwrap()[0].extraction_plan_is_default);
     }
 }

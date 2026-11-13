@@ -127,6 +127,7 @@ function RootComponent() {
         <NavigationTabs
           items={[
             { to: '/overview', label: 'Overview' },
+            { to: '/extraction', label: 'Extraction' },
             { to: '/characters', label: 'Characters' },
             ...(locationsEnabled
               ? [{ to: '/location' as const, label: 'Location' }]

@@ -49,7 +49,9 @@ Game concepts used across the skillmon codebase. Load this before any frontend o
 
 **Extraction Plan** — a skill plan assigned to a character listing skills trained specifically for extraction. skillmon tracks its progress and notifies when its eligible SP allows at least one Skill Extractor.
 
-**Eligible SP** — trained SP above the protected level of each skill (all of a skill's SP when the Master Skill Plan doesn't protect it). Unallocated SP is never eligible. Extractions available = min(floor(eligible / 500k), floor((trained SP − 5M) / 500k)).
+**Default Master / Extraction Plan** — app-wide plans that any character without its own Master or Extraction Plan uses. A character's own choice always wins; clearing it (or deleting its plan) falls back to the default. The Extraction page lists every character whose effective Extraction Plan is set.
+
+**Eligible SP** — trained SP above the protected level of each skill (all of a skill's SP when the Master Skill Plan doesn't protect it). Unallocated SP is never eligible. For an Extraction Plan, each skill counts only up to the plan's target level (Science V in a plan needing Science I contributes level I's SP only). Extractions available = min(floor(eligible / 500k), floor((trained SP − 5M) / 500k)).
 
 **Training time** — how long a skill level takes to complete. Determined by SP required, character attributes, and any implant bonuses.
 

@@ -73,10 +73,10 @@ impl NotificationChecker for ExtractionReadyChecker {
             return clear(ctx, character_id).await;
         }
 
-        let settings = db::extraction::get_extraction_settings(ctx.pool, character_id)
-            .await?
-            .unwrap_or_default();
-        let available = if settings.extraction_plan_id.is_some() {
+        let effective =
+            db::extraction::get_effective_extraction_settings(ctx.pool, character_id).await?;
+        let settings = &effective.own;
+        let available = if effective.extraction_plan_id.is_some() {
             extraction::analyze(ctx.pool, character_id)
                 .await?
                 .extraction_plan
