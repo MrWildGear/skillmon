@@ -91,6 +91,21 @@ export function formatSkillpoints(sp: number): string {
     .otherwise((s) => `${s.toLocaleString('en-US')} SP`);
 }
 
+export function formatIsk(isk: number): string {
+  const sign = isk < 0 ? '-' : '';
+  return match(Math.abs(isk))
+    .with(
+      P.number.gte(1_000_000_000),
+      (v) => `${sign}${(v / 1_000_000_000).toFixed(2)}B ISK`
+    )
+    .with(
+      P.number.gte(1_000_000),
+      (v) => `${sign}${(v / 1_000_000).toFixed(1)}M ISK`
+    )
+    .with(P.number.gte(1_000), (v) => `${sign}${(v / 1_000).toFixed(1)}K ISK`)
+    .otherwise((v) => `${sign}${v.toFixed(0)} ISK`);
+}
+
 export function formatNumber(n: number): string {
   return n.toLocaleString('en-US');
 }

@@ -22,8 +22,15 @@ import type {
   SkillQueueItem,
 } from '@/generated/types';
 import { useAccountsAndCharacters } from '@/hooks/tauri/useAccountsAndCharacters';
-import { useExtractionOverview } from '@/hooks/tauri/useExtraction';
+import {
+  useExtractionMarketPrices,
+  useExtractionOverview,
+} from '@/hooks/tauri/useExtraction';
 import { useSkillPlans } from '@/hooks/tauri/useSkillPlans';
+import {
+  type InjectorPriceBasis,
+  profitPerExtraction,
+} from '@/lib/extractionMarket';
 import {
   cn,
   formatDurationFromHours,
@@ -32,6 +39,7 @@ import {
 } from '@/lib/utils';
 import { useEsiStore } from '@/stores/esiStore';
 
+import { ExtractionMarketSummary, IskValue } from './ExtractionMarketSummary';
 import { Bar, EXTRACT_SP } from './ExtractionPlanProgress';
 
 const COLUMNS = [
@@ -40,6 +48,7 @@ const COLUMNS = [
   'Extraction Plan',
   'Toward Next Extraction',
   'Ready Now / Plan Total',
+  'Est. Profit (Ready / Plan)',
   'SP Till End of Plan',
 ];
 
@@ -67,7 +76,38 @@ function ReadyOfTotal({ ready, total }: { ready: number; total: number }) {
   );
 }
 
-function TotalsRow({ rows }: { rows: ExtractionOverviewRow[] }) {
+function ProfitOfTotal({
+  ready,
+  total,
+  profit,
+}: {
+  ready: number;
+  total: number;
+  profit: number | null;
+}) {
+  if (profit == null) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return (
+    <div
+      className="flex flex-col text-sm"
+      title="Injector value minus extractor cost, for extractors usable now / once the whole Extraction Plan is trained"
+    >
+      <IskValue isk={ready * profit} signed className="font-semibold" />
+      <span className="text-xs text-muted-foreground">
+        / <IskValue isk={total * profit} />
+      </span>
+    </div>
+  );
+}
+
+function TotalsRow({
+  rows,
+  profit,
+}: {
+  rows: ExtractionOverviewRow[];
+  profit: number | null;
+}) {
   const ready = rows.reduce((n, r) => n + r.summary.available_extractions, 0);
   const total = rows.reduce((n, r) => n + r.extractions_at_completion, 0);
   return (
@@ -78,6 +118,9 @@ function TotalsRow({ rows }: { rows: ExtractionOverviewRow[] }) {
         </TableCell>
         <TableCell className="tabular-nums">
           <ReadyOfTotal ready={ready} total={total} />
+        </TableCell>
+        <TableCell>
+          <ProfitOfTotal ready={ready} total={total} profit={profit} />
         </TableCell>
         <TableCell />
       </TableRow>
@@ -90,6 +133,7 @@ interface RowProps {
   accountName?: string;
   planName?: string;
   training?: OverviewRow;
+  profit: number | null;
 }
 
 function ExtractionOverviewTableRow({
@@ -97,6 +141,7 @@ function ExtractionOverviewTableRow({
   accountName,
   planName,
   training,
+  profit,
 }: RowProps) {
   const { summary } = row;
   const towardNext =
@@ -167,6 +212,13 @@ function ExtractionOverviewTableRow({
           total={row.extractions_at_completion}
         />
       </TableCell>
+      <TableCell>
+        <ProfitOfTotal
+          ready={summary.available_extractions}
+          total={row.extractions_at_completion}
+          profit={profit}
+        />
+      </TableCell>
       <TableCell className="tabular-nums">
         {remainingSp === 0 ? (
           <span className="text-muted-foreground">Complete</span>
@@ -201,6 +253,9 @@ export function ExtractionOverviewTable() {
   const { data: plans = [] } = useSkillPlans();
   const overview = useEsiStore((s) => s.overview);
   const [showAll, setShowAll] = useState(false);
+  const [basis, setBasis] = useState<InjectorPriceBasis>('buy');
+  const market = useExtractionMarketPrices();
+  const profit = profitPerExtraction(market.data, basis);
 
   if (isLoading) {
     return (
@@ -275,6 +330,13 @@ export function ExtractionOverviewTable() {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        <ExtractionMarketSummary
+          prices={market.data}
+          isLoading={market.isLoading}
+          error={market.error}
+          basis={basis}
+          onBasisChange={setBasis}
+        />
         {sorted.length === 0 ? (
           <p className="text-muted-foreground">
             {allRows.length === 0 ? (
@@ -300,10 +362,11 @@ export function ExtractionOverviewTable() {
                   accountName={accountByCharacter.get(row.character_id)}
                   planName={planNames.get(row.extraction_plan_id)}
                   training={overview[row.character_id]}
+                  profit={profit}
                 />
               ))}
             </TableBody>
-            <TotalsRow rows={sorted} />
+            <TotalsRow rows={sorted} profit={profit} />
           </Table>
         )}
         {sorted.length > 0 && <Footnotes hidden={hidden} notSetUp={notSetUp} />}
