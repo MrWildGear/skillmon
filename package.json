@@ -15,7 +15,7 @@
     "typegen": "bash scripts/typegen.sh",
     "tauri:dev": "pnpm typegen && dotenvx run --quiet -- tauri dev",
     "tauri:build": "pnpm typegen && dotenvx run --quiet -- tauri build",
-    "test": "TZ=UTC vitest run",
+    "test": "vitest run",
     "test:watch": "TZ=UTC vitest --watch",
     "test:coverage": "TZ=UTC vitest --coverage",
     "test:rust": "cd src-tauri && cargo test",
