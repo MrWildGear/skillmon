@@ -10,6 +10,7 @@ import type {
   CharacterExtractionComparison,
   ExtractionAnalysis,
   ExtractionDefaults,
+  ExtractionMarketPrices,
   ExtractionOverviewRow,
 } from '@/generated/types';
 import { useEsiStore } from '@/stores/esiStore';
@@ -66,6 +67,16 @@ export function useExtractionOverview() {
     queryFn: () => invoke<ExtractionOverviewRow[]>('get_extraction_overview'),
     // Derived from editable plans, so never serve a cached copy.
     staleTime: 0,
+  });
+}
+
+export function useExtractionMarketPrices() {
+  return useQuery<ExtractionMarketPrices>({
+    queryKey: queryKeys.extractionMarketPrices(),
+    queryFn: () =>
+      invoke<ExtractionMarketPrices>('get_extraction_market_prices'),
+    // ESI caches market orders for 5 minutes; the backend serves its cache until then.
+    staleTime: 5 * 60 * 1000,
   });
 }
 

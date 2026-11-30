@@ -425,7 +425,8 @@ pub fn run() {
             commands::extraction::set_excluded_extraction_characters,
             commands::extraction::get_extraction_overview,
             commands::extraction::get_extraction_defaults,
-            commands::extraction::set_extraction_defaults
+            commands::extraction::set_extraction_defaults,
+            commands::extraction::get_extraction_market_prices
         ]);
 
     #[cfg(feature = "e2e-testing")]

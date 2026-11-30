@@ -10,6 +10,7 @@ use crate::ts_types::i64_ts;
 use crate::utils;
 
 pub mod calc;
+pub mod market;
 
 pub use calc::ExtractionSummary;
 

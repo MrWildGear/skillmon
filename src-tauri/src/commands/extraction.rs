@@ -132,3 +132,13 @@ pub async fn set_excluded_extraction_characters(
         .await
         .map_err(|e| format!("Failed to set excluded extraction characters: {}", e))
 }
+
+#[tauri::command]
+pub async fn get_extraction_market_prices(
+    pool: State<'_, db::Pool>,
+    rate_limits: State<'_, esi::RateLimitStore>,
+) -> Result<extraction::market::ExtractionMarketPrices, String> {
+    extraction::market::jita_prices(&pool, &rate_limits)
+        .await
+        .map_err(|e| format!("Failed to load Jita extractor/injector prices: {}", e))
+}
