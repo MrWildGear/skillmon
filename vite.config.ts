@@ -4,6 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import path from 'path';
 
+// Tests assume UTC; set here because `TZ=UTC cmd` doesn't work in Windows shells.
+process.env.TZ = 'UTC';
+
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
